@@ -32,6 +32,31 @@
     <h2>Room register</h2>
     <div id="roomsMessage" class="muted">Loading rooms…</div>
     <div style="overflow-x:auto"><table id="roomsTable" class="hidden"><thead><tr><th>Room</th><th>Type</th><th>Tariff</th><th>Status</th></tr></thead><tbody id="roomsBody"></tbody></table></div>
+   </section>
+
+  <section class="panel">
+    <h2>Daily Room Rate Manager</h2>
+    <p class="muted">Manage room prices by date.</p>
+
+    <div class="field">
+      <label for="rateDate">Select date</label>
+      <input type="date" id="rateDate">
+    </div>
+
+    <div class="field">
+      <label for="rateRoom">Select room</label>
+      <select id="rateRoom">
+        <option value="">Loading rooms...</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="rateAmount">Room-only rate (₹)</label>
+      <input type="number" id="rateAmount" min="0" step="100" placeholder="1800">
+    </div>
+
+    <button id="saveRateButton" type="button">Save daily rate</button>
+    <div id="rateMessage" class="status" role="status"></div>
   </section>
 </main>
 <script type="module">
@@ -74,7 +99,52 @@
       $('roomsTable').classList.remove('hidden');
       $('roomsMessage').textContent = data.length + ' rooms loaded from your database.';
     }
+async function loadRateRooms() {
+  const { data, error } = await supabase
+    .from('rooms')
+    .select('id, room_number')
+    .order('room_number');
 
+  if (error) {
+    message($('rateMessage'), 'Could not load rooms: ' + error.message, 'error');
+    return;
+  }
+
+  const select = $('rateRoom');
+  select.replaceChildren();
+
+  for (const room of data) {
+    const option = document.createElement('option');
+    option.value = room.id;
+    option.textContent = 'Room ' + room.room_number;
+    select.appendChild(option);
+  }
+}
+
+async function saveDailyRate() {
+  const roomId = $('rateRoom').value;
+  const date = $('rateDate').value;
+  const rate = Number($('rateAmount').value);
+
+  if (!roomId || !date || !Number.isFinite(rate) || rate <= 0) {
+    message($('rateMessage'), 'Please select a room, date and valid rate.', 'error');
+    return;
+  }
+
+  const { error } = await supabase
+    .from('daily_room_rates')
+    .upsert(
+      { room_id: roomId, rate_date: date, rate },
+      { onConflict: 'room_id,rate_date' }
+    );
+
+  if (error) {
+    message($('rateMessage'), 'Could not save rate: ' + error.message, 'error');
+    return;
+  }
+
+  message($('rateMessage'), 'Daily rate saved successfully.', 'success');
+}
     async function showSession() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
@@ -95,23 +165,42 @@
       $('account').textContent = profile.full_name + ' · ' + profile.role;
       message($('welcome'), 'Signed in as ' + profile.full_name + ' (' + profile.role + ').', 'success');
       await showRooms();
+      await loadRateRooms();
     }
 
-    $('loginForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      $('loginButton').disabled = true;
-      message($('loginMessage'), 'Signing in…');
-      const { error } = await supabase.auth.signInWithPassword({
-        email: $('email').value.trim(), password: $('password').value
-      });
-      $('loginButton').disabled = false;
-      if (error) { message($('loginMessage'), error.message, 'error'); return; }
-      message($('loginMessage'), 'Signed in successfully.', 'success');
-      await showSession();
-    });
-    $('logoutButton').addEventListener('click', async () => { await supabase.auth.signOut(); await showSession(); });
-    supabase.auth.onAuthStateChange(() => { showSession(); });
-    showSession();
+$('loginForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('loginButton').disabled = true;
+  message($('loginMessage'), 'Signing in…');
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email: $('email').value.trim(),
+    password: $('password').value
+  });
+
+  $('loginButton').disabled = false;
+
+  if (error) {
+    message($('loginMessage'), error.message, 'error');
+    return;
+  }
+
+  message($('loginMessage'), 'Signed in successfully.', 'success');
+  await showSession();
+});
+
+$('saveRateButton').addEventListener('click', saveDailyRate);
+
+$('logoutButton').addEventListener('click', async () => {
+  await supabase.auth.signOut();
+  await showSession();
+});
+
+supabase.auth.onAuthStateChange(() => {
+  showSession();
+});
+
+showSession();
   }
 </script>
 </body>
