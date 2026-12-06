@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Seraj | Hotel Manager</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;color:#18392f;background:#f3f6f2}
+    *{box-sizing:border-box}body{margin:0}header{background:#18392f;color:white;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}header small{display:block;color:#c8d8ce;letter-spacing:1.4px;margin-top:3px}.wrap{max-width:900px;margin:32px auto;padding:0 18px}.panel{background:white;border:1px solid #e1e9e2;border-radius:16px;padding:22px;margin:16px 0;box-shadow:0 5px 20px #193b2b0b}.login{max-width:420px;margin:48px auto}.field{margin:12px 0}label{display:block;font-size:13px;color:#5e7167;margin-bottom:6px}input{width:100%;padding:12px;border:1px solid #dce5dd;border-radius:9px;font:inherit}button{border:0;border-radius:9px;padding:11px 15px;background:#245b49;color:white;font-weight:650;cursor:pointer}button.secondary{background:#eaf1ec;color:#245b49}button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.muted{color:#687a70;font-size:14px}.status{padding:11px 13px;border-radius:9px;background:#f1f5f1;margin-top:12px;white-space:pre-wrap}.error{background:#fff0ee;color:#963b34}.success{background:#edf7ef;color:#276044}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:11px;border-bottom:1px solid #e8eee8;font-size:14px}th{color:#687a70}#app{display:none}.hidden{display:none!important}
+  </style>
+</head>
+<body>
+<header><div><strong>THE SERAJ</strong><small>HOTEL & CAFÉ MANAGEMENT</small></div><div id="account" class="row"></div></header>
+<main class="wrap">
+  <section id="setup" class="panel">
+    <h2>Connect your Supabase project</h2>
+    <p class="muted">Add your Supabase Project URL and publishable key in this file before using the app. These are browser-safe settings; never put a service-role or secret key here.</p>
+    <p class="muted">Open <code>index.html</code> in a text editor and replace the two placeholder values near the top of the script.</p>
+  </section>
+  <section id="loginPanel" class="panel login hidden">
+    <h1>Welcome back</h1><p class="muted">Sign in to The Seraj Hotel Manager.</p>
+    <form id="loginForm">
+      <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <button id="loginButton" type="submit">Sign in</button>
+    </form>
+    <div id="loginMessage" class="status" role="status"></div>
+  </section>
+  <section id="app" class="panel">
+    <div class="row" style="justify-content:space-between"><div><h1 style="margin-bottom:4px">Hotel overview</h1><div class="muted">Your Supabase connection is working.</div></div><button class="secondary" id="logoutButton">Sign out</button></div>
+    <div id="welcome" class="status"></div>
+    <h2>Room register</h2>
+    <div id="roomsMessage" class="muted">Loading rooms…</div>
+    <div style="overflow-x:auto"><table id="roomsTable" class="hidden"><thead><tr><th>Room</th><th>Type</th><th>Tariff</th><th>Status</th></tr></thead><tbody id="roomsBody"></tbody></table></div>
+  </section>
+</main>
+<script type="module">
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+  // Replace these placeholders with your Supabase Project URL and publishable key.
+  const SUPABASE_URL = 'PASTE_YOUR_SUPABASE_PROJECT_URL_HERE';
+  const SUPABASE_PUBLISHABLE_KEY = 'PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE';
+
+  const $ = (id) => document.getElementById(id);
+  const setupNeeded = SUPABASE_URL.includes('PASTE_') || SUPABASE_PUBLISHABLE_KEY.includes('PASTE_');
+  if (setupNeeded) {
+    $('setup').classList.remove('hidden');
+    $('loginPanel').classList.add('hidden');
+  } else {
+    $('setup').classList.add('hidden');
+    const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    $('loginPanel').classList.remove('hidden');
+
+    function message(target, text, type='') {
+      target.textContent = text;
+      target.className = 'status' + (type ? ' ' + type : '');
+    }
+
+    async function showRooms() {
+      $('roomsMessage').textContent = 'Loading rooms…';
+      const { data, error } = await supabase.from('rooms').select('room_number, room_type, tariff, status').order('room_number');
+      if (error) {
+        $('roomsMessage').textContent = 'Could not load rooms: ' + error.message;
+        return;
+      }
+      $('roomsBody').replaceChildren();
+      for (const room of data) {
+        const tr = document.createElement('tr');
+        for (const value of [room.room_number, room.room_type, '₹' + Number(room.tariff || 0).toLocaleString('en-IN'), room.status]) {
+          const td = document.createElement('td'); td.textContent = value ?? ''; tr.appendChild(td);
+        }
+        $('roomsBody').appendChild(tr);
+      }
+      $('roomsTable').classList.remove('hidden');
+      $('roomsMessage').textContent = data.length + ' rooms loaded from your database.';
+    }
+
+    async function showSession() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        $('app').style.display = 'none';
+        $('loginPanel').classList.remove('hidden');
+        $('account').textContent = '';
+        return;
+      }
+      const { data: profile, error: profileError } = await supabase
+        .from('staff_profiles').select('full_name, role, is_active').eq('id', session.user.id).maybeSingle();
+      if (profileError || !profile || !profile.is_active) {
+        await supabase.auth.signOut();
+        message($('loginMessage'), 'Your account does not have an active hotel staff profile. Ask the owner to check the staff profile setup.', 'error');
+        return;
+      }
+      $('loginPanel').classList.add('hidden');
+      $('app').style.display = 'block';
+      $('account').textContent = profile.full_name + ' · ' + profile.role;
+      message($('welcome'), 'Signed in as ' + profile.full_name + ' (' + profile.role + ').', 'success');
+      await showRooms();
+    }
+
+    $('loginForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      $('loginButton').disabled = true;
+      message($('loginMessage'), 'Signing in…');
+      const { error } = await supabase.auth.signInWithPassword({
+        email: $('email').value.trim(), password: $('password').value
+      });
+      $('loginButton').disabled = false;
+      if (error) { message($('loginMessage'), error.message, 'error'); return; }
+      message($('loginMessage'), 'Signed in successfully.', 'success');
+      await showSession();
+    });
+    $('logoutButton').addEventListener('click', async () => { await supabase.auth.signOut(); await showSession(); });
+    supabase.auth.onAuthStateChange(() => { showSession(); });
+    showSession();
+  }
+</script>
+</body>
+</html>
